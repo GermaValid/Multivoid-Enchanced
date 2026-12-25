@@ -1,0 +1,14 @@
+name: Desk VR test build
+on:
+  push:
+    branches: ['ci/desk-vr-e58314a']
+    paths: ['.github/workflows/desk-vr-test.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: VOTV-MP/Multivoid/.github/workflows/build-core.yml@main
+    with:
+      ref: 'e58314a2488321a4f112442058f17f7ec7d4997c'
+      source-sha: 'e58314a2488321a4f112442058f17f7ec7d4997c'
+      use-cache: true
