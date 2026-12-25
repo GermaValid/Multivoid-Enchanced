@@ -55,6 +55,9 @@ uint64_t g_nextProgressMs = 0;
 int g_mirrorSlot = -1;  // the pinger whose scan this desk shows: p.pinger of the packet that began it
 uint32_t g_mirrorSeq = 0;
 bool g_mirrorActive = false;
+uint64_t g_lastMirrorMs = 0;
+constexpr uint64_t kMirrorSilenceMs = 5000;
+constexpr uint64_t kQueueLimitMs = 5000;
 
 uint64_t NowMs() {
     using namespace std::chrono;
@@ -161,6 +164,7 @@ struct HostRun {
     uint8_t  slot = 0xFF;
     uint32_t seq = 0;
     ue_wrap::CachedObjRef desk;  // the desk the intent's aim was written into, by slot and serial
+    uint64_t queuedAtMs = 0;
     bool     queued = false;     // a ping's, taken and not yet primed
     bool     primed = false;     // primed into the process_coords body running now, or the last one
     bool     pending = false;    // running, its verdict not yet rolled
@@ -334,6 +338,7 @@ void OnIntent(coop::net::Session& s, const coop::net::DeskPingVerdictPayload& p,
     g_run.desk.Set(desk);
     g_run.haveFound = ue_wrap::profile::ReadSignalsFound(g_run.foundBefore);
     if (!insta) {
+        g_run.queuedAtMs = now;
         g_run.queued = true;
         UE_LOGI("desk_ping: HOST took slot %u's verdict #%u for its desk's next coordinate process",
                 static_cast<unsigned>(slot), p.seq);
@@ -419,6 +424,7 @@ void TakeProgress(const coop::net::DeskPingVerdictPayload& p, bool active) {
     g_mirrorSlot = active ? static_cast<int>(p.pinger) : -1;
     g_mirrorSeq = p.seq;
     g_mirrorActive = active;
+    g_lastMirrorMs = active ? NowMs() : 0;
     if (!active) ++g_counts.mirrorEnded;
     WriteProgressIdle(active ? DP::Progress{p.progressStage, p.progressOuter, p.progressInner, p.progressPing}
                              : DP::Progress{});
@@ -452,6 +458,27 @@ void Install(coop::net::Session* session) {
     Register();
 }
 
+// Only expire requests that have not touched the native machine. A level change can
+// remove the coordinate callback that normally consumes the queue.
+void RecoverIdleDesk(coop::net::Session* s, uint64_t now) {
+    const bool host = s->role() == Role::Host;
+    if (host && g_run.queued && now - g_run.queuedAtMs >= kQueueLimitMs) {
+        const auto slot = g_run.slot;
+        const auto seq = g_run.seq;
+        g_run = HostRun{};
+        Send(s, slot, PV::kOpRefused, seq);
+        UE_LOGW("desk_ping: HOST expired unprimed verdict #%u from slot %u", seq, static_cast<unsigned>(slot));
+    }
+    if (!g_mirrorActive || now - g_lastMirrorMs < kMirrorSilenceMs) return;
+    coop::net::DeskPingVerdictPayload end{};
+    end.op = PV::kOpProgress;
+    end.reason = PV::kProgressEnded;
+    end.pinger = static_cast<uint8_t>(g_mirrorSlot);
+    end.seq = g_mirrorSeq;
+    TakeProgress(end, false);
+    if (host) BroadcastProgress(s, end, end.pinger);
+}
+
 void Tick() {
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running() || !s->connected()) return;
@@ -464,6 +491,7 @@ void Tick() {
     const bool own = s->role() != Role::Host || coop::desk_input_sync::PingActiveSlot() == 0;
     const bool reading = desk && own && !g_mirrorActive && DP::ReadPinging(desk, pinging);
     const uint64_t now = NowMs();
+    RecoverIdleDesk(s, now);
     if (reading && pinging) {
         if (!g_publishingProgress) {
             g_publishingProgress = true;

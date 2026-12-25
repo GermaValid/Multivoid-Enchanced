@@ -191,6 +191,8 @@ void Clear() { g_deskFsmHold = false; }
 
 void ForgetSlot(int slot) {
     if (slot < 0 || slot >= coop::players::kMaxPeers) return;
+    if (g_pingerDownSlot == slot) g_pingerDownSlot = 0xFF;
+    if (g_saidRefusalSlot == slot) g_saidRefusalSlot = 0xFF;
     g_deadSlot[slot] = false;
     g_ragBit[slot] = false;
     g_fell[slot] = false;
@@ -203,6 +205,7 @@ void ForgetAllDead() {
 }
 
 void ResetOnDisconnect() {
+    g_pingerDownSlot = 0xFF;
     g_deskFsmHold = false;
     g_saidRefusalSlot = 0xFF;
     g_nextFsmHoldPoll = {};

@@ -300,9 +300,7 @@ bool ApplyField(const coop::net::DeskInputPayload& p, CD::Scalars& sc) {
 // The two dial speeds, every tick rather than at the poll: a scroll's speed edge leaves at once, and a nudge shorter
 // than the poll is not lost between two reads. A stop of this peer's own turn also sends where the offset stopped,
 // which the host takes, so its download and every other peer settle where this peer's dial did.
-void PollDials(coop::net::Session* s) {
-    CD::Scalars cur;
-    if (!g_primed || !CD::ReadScalars(cur)) return;
+void PollDials(coop::net::Session* s, const CD::Scalars& cur) {
     const float speeds[2] = {cur.dlFrFilterSpeed, cur.dlPoFilterSpeed};
     float* const base[2] = {&g_baseline.dlFrFilterSpeed, &g_baseline.dlPoFilterSpeed};
     const float offsets[2] = {cur.dlFrFilterOffset, cur.dlPoFilterOffset};
@@ -353,9 +351,7 @@ void PollDials(coop::net::Session* s) {
 }
 
 // The one poll: diff the INPUT fields against the baseline; ship deltas.
-void PollOnce(coop::net::Session* s) {
-    CD::Scalars cur;
-    if (!CD::ReadScalars(cur)) return;
+void PollOnce(coop::net::Session* s, const CD::Scalars& cur) {
     if (!g_primed) {  // first sight: prime only, never send (join-window safety)
         g_baseline = cur;
         g_primed = true;
@@ -442,7 +438,14 @@ void Install(coop::net::Session* session) {
 void Tick() {
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running()) return;
-    if (s->connected() && CD::EnsureResolved() && CD::Instance()) PollDials(s);
+    CD::Scalars sample;
+    bool reusable = false;
+    if (s->connected() && g_primed && CD::EnsureResolved() && CD::Instance() && CD::ReadScalars(sample)) {
+        // A contested dial can write back a different speed. Only share an unchanged sample within this tick.
+        reusable = sample.dlFrFilterSpeed == g_baseline.dlFrFilterSpeed &&
+                   sample.dlPoFilterSpeed == g_baseline.dlPoFilterSpeed;
+        if (!reusable) PollDials(s, sample);
+    }
     // HOST: a holder that stopped without its offset for kDialHoldIdleMs lets the dial go. A holder that LEFT is
     // released by OnPeerLeft, the event: a poll of the puppet's presence read a joiner whose puppet was not bound yet as
     // gone, and freed the dial in the middle of its turn.
@@ -459,6 +462,7 @@ void Tick() {
     g_nextPoll = now + kPoll;
     if (!CD::EnsureResolved() || !CD::Instance()) return;
     if (!g_installRepaintDone) {
+        reusable = false;
         g_installRepaintDone = true;
         // A repaint that cannot run yet stays owed, and the desk's next watched event runs it.
         if (!InstallRepaintOff() && RepaintCapLevelOrDefer()) UE_LOGI("desk_input: the cap label repainted at install (the first tick of a session or after the last peer left)");
@@ -467,10 +471,17 @@ void Tick() {
         // Keep the baseline current while unwired so a (re)connect never
         // bursts stale diffs.
         CD::Scalars cur;
-        if (CD::ReadScalars(cur)) { g_baseline = cur; g_primed = true; }
+        if (CD::ReadScalars(cur)) {
+            g_baseline = cur;
+            g_primed = true;
+            // Solo polls absorb the falling edge that normally releases the host's desk.
+            if (s->role() == coop::net::Role::Host && !cur.coordIsPing) {
+                g_pingSetterSlot = g_primedRunSlot = g_nextPrimedSlot = 0xFF;
+            }
+        }
         return;
     }
-    PollOnce(s);
+    if (reusable || CD::ReadScalars(sample)) PollOnce(s, sample);
 }
 
 void OnDeskInput(const coop::net::DeskInputPayload& wire, uint8_t senderSlot) {
