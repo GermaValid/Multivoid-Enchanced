@@ -1,0 +1,40 @@
+name: Package hands preview
+on:
+  push:
+    branches: [ci/hands-434d53c8]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Produce checksummed opt-in launcher package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17859869814/zip > mv.zip
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17856973180/zip > bridge.zip
+          echo 'ff452c297fc063cfb7f181aa639d7fb8921aa5ad8ff416d465c48e082481dcd2  mv.zip' | sha256sum -c
+          echo 'd94cd2c9bdf4c8ce71fe109b3138daf24dde8eb20f2735e984619b14aad924f5  bridge.zip' | sha256sum -c
+          unzip -q mv.zip -d ci
+          grep -q '434d53c8a38f8722c039012ecf0ee6812e93dbaa' ci/build-info.txt
+          unzip -q ci/Pelmentor-Multivoid-*.zip 'mod/*' LICENSE THIRD-PARTY-NOTICES.md -d payload
+          cmp ci/main.dll payload/mod/dlls/main.dll
+          cp ci/build-info.txt payload/
+          unzip -q bridge.zip OnyxHands.dll -d payload
+          head -24 enhanced/bridge/API.h > payload/UEVR-API-LICENSE.txt
+          sha256sum payload/mod/dlls/main.dll payload/OnyxHands.dll
+          mkdir dist
+          (cd payload; zip -qr ../dist/multivoid.zip .)
+          cd dist
+          sha256sum multivoid.zip
+          git init -q
+          git add multivoid.zip
+          git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -qm 'Hands preview 434d53c8'
+          gh auth setup-git
+          git push https://github.com/$GITHUB_REPOSITORY.git HEAD:refs/heads/test-binaries/434d53c8
