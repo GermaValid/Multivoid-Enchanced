@@ -29,6 +29,8 @@
 #include <cmath>
 #include <utility>
 
+#include "coop/player/vr_draw.inl"
+
 namespace coop {
 
 namespace P = ue_wrap::profile;
@@ -94,6 +96,7 @@ bool RemotePlayer::Spawn(const std::string& skinName, uint8_t peerSlot) {
     // A pointer left by an earlier world never reads as this call's.
     actor_ = nullptr;
     internalIdx_ = -1;
+    gloves_.Hide();
     ResetBurning();   // a new body owes no flame state to the one before it
     ForgetBase();     // nor a base: a world change leaves the old body invalid with no Destroy
     // Nor a fall: the display's latches reset, so a peer whose bit is still set is a rising edge at its next pose and rises
@@ -271,6 +274,7 @@ void RemotePlayer::SetVitals(float health01, float food01, float sleep01) {
 }
 
 void RemotePlayer::SetTargetPose(const coop::net::PoseSnapshot& snap) {
+    gloves_.Receive(snap.palms,NowMs());
     if (!valid()) { actor_ = nullptr; return; }
 
     // The vitals ride the pose packet and snap (the nameplate, the hit judge's alive test); before the
@@ -419,6 +423,12 @@ void RemotePlayer::Tick() {
         dirty_ = false;
     }
 
+    if(gloves_.Active()){
+        ue_wrap::FVector head{};
+        if(!ragdoll_.Active() && TryReadHeadBone(head))gloves_.Draw(actor_,head,curYaw_+curHeadYawDelta_,NowMs(),false);
+        else gloves_.Hide();
+    }
+
     // The hurt flash toggles on the edges of its window: a deadline, so the ~0.5 s is
     // FPS-independent, and exactly one repaint at the start and one at the end.
     const bool wantFlash = (hurtFlashEndMs_ != 0 && NowMs() < hurtFlashEndMs_);
@@ -481,6 +491,7 @@ void RemotePlayer::ReleaseHurtFlash() {
 }
 
 void RemotePlayer::Destroy() {
+    gloves_.Hide();
     ReleaseHurtFlash();  // first: a puppet whose body already went still holds the flash's pins
     // The plush display is a separate actor that would outlive the puppet as an orphan: torn down first, with its latches,
     // and also for a puppet whose body already went (a world change), so a respawn starts un-ragdolled.

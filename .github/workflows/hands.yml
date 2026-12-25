@@ -1,0 +1,29 @@
+name: Hands preview
+on:
+  push:
+    branches: [enhanced/vr-hands]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /std:c++20 /utf-8 /EHsc /O2 /MT /LD enhanced\bridge\OnyxHands.cpp /Fe:OnyxHands.dll || exit /b 1
+          cl /std:c++20 /utf-8 /EHsc /O2 /MT /I src\votv-coop\include enhanced\bridge\test.cpp || exit /b 1
+          test.exe || exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnyxHands
+          path: OnyxHands.dll
+  mod:
+    uses: VOTV-MP/Multivoid/.github/workflows/build-core.yml@main
+    with:
+      ref: ${{ github.sha }}
+      source-sha: ${{ github.sha }}
+      use-cache: true

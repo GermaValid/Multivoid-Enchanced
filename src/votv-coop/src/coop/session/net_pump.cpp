@@ -333,6 +333,7 @@ void TearDownSession(coop::net::Session& session, const char* why) {
     coop::chat_sync::Reset();  // the record + the applied range die with the session
     coop::chat_bubbles::ResetSlots();
     coop::nameplate::ResetSlots();
+    coop::local_streams::HideHands();
     coop::session_ended::surfaces.Call();
     // The stop flipped every slot to disconnected, and the next event_feed::Update would read that as
     // "<X> left the game" into the just-cleared feed; the edge detectors are neutralised so the local

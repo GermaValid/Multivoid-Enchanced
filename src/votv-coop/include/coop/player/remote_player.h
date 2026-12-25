@@ -9,6 +9,7 @@
 #pragma once
 
 #include <chrono>
+#include "coop/player/vr_hands.h"
 
 #include "coop/element/lerp_window.h"
 #include "coop/net/protocol.h"
@@ -200,6 +201,7 @@ private:
     static constexpr float kSnapBaseCm = 1000.f;
     static constexpr float kSnapPerSpeedSec = 0.5f;
 
+    vrhands::Rig gloves_{};
     void* actor_ = nullptr;  // the engine puppet actor, a mainPlayer_C orphan; owned by the engine
 
     // The mover this puppet rides while its pose names one (coop/player/pose_bases): the puppet's root is attached to the mover's

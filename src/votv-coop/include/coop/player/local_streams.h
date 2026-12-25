@@ -43,6 +43,7 @@ uint16_t CurrentHoldGen();
 // transform (PropSpawn broadcast on the new-held edge, PropRelease + velocity
 // on the release edge), and streams the local ragdoll pelvis physics while
 // ragdolling (stop edge on recover). Game thread only.
+void HideHands();
 void Tick(coop::net::Session& session, void* local, void* controller);
 
 }  // namespace coop::local_streams

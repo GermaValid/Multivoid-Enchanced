@@ -33,7 +33,7 @@ inline constexpr uint32_t kMagic = 0x564D5450u;
 // This file is past the 1500-line hard cap and stays there: it is the single-feature exception the
 // rule names. One wire format, whose enum, payload structs and static_asserts are read together;
 // splitting it would put a kind's number in one file and its bytes in another.
-inline constexpr uint16_t kProtocolVersion = 398;
+inline constexpr uint16_t kProtocolVersion = 49398;
 
 // Default LAN port (overridable via multivoid.ini "net.port=").
 inline constexpr uint16_t kDefaultPort = 47621;
@@ -1958,6 +1958,14 @@ inline uint32_t NowStateTimeMs24() {
 //                   ragdollMode and forceGetUp on the edges), bit 2 burning (the source's burningTime
 //                   runs; the receiver shows the flame and nothing else), bit 3 crouched (ACharacter::bIsCrouched; the
 //                   puppet's stride doubles), bits 4..7 reserved.
+// HMD-relative millimetres and normalized quaternion XYZW, in Unreal axes.
+struct VrPalm {
+    int16_t p[3];
+    int16_t q[4];
+    uint8_t buttons;
+    uint8_t tracked;
+};
+static_assert(sizeof(VrPalm) == 16);
 struct PoseSnapshot {
     float   x, y, z;
     float   yaw;
@@ -1980,8 +1988,9 @@ struct PoseSnapshot {
     float   bx, by, bz;
     uint8_t baseKind;
     uint8_t _pad[3];
+    VrPalm palms[2]{};
 };
-static_assert(sizeof(PoseSnapshot) == 52, "PoseSnapshot must be 52 bytes");
+static_assert(sizeof(PoseSnapshot) == 84, "PoseSnapshot must be 84 bytes");
 
 // PoseSnapshot.baseKind values.
 namespace pose_base_kind { constexpr uint8_t kNone = 0; constexpr uint8_t kMover = 1; }
@@ -2017,7 +2026,7 @@ struct PosePacket {
     PacketHeader header;
     PoseSnapshot pose;
 };
-static_assert(sizeof(PosePacket) == 72, "PosePacket must be 72 bytes");
+static_assert(sizeof(PosePacket) == 104, "PosePacket must be 104 bytes");
 
 // A reliable message: the standard header (type Reliable) + ReliableHeader + the payload. `kind` took the first of
 // the three pad bytes that followed it when it was one byte; the builder zeroes the header, so a kind below 256 is

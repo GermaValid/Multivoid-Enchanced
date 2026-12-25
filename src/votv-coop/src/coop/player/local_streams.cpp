@@ -50,7 +50,12 @@
 #include <cstdint>
 #include <string>
 
+#include "coop/player/vr_hands.h"
+#include "ue_wrap/core/call.h"
 namespace coop::local_streams {
+static vrhands::Rig vrLocal;
+static void Hands(void*,coop::net::PoseSnapshot&);
+void HideHands(){vrLocal.Hide();}
 namespace {
 
 namespace R = ue_wrap::reflection;
@@ -418,6 +423,7 @@ void* LastHeldActor() {
 }
 
 void OnSessionStart() {
+    HideHands();
     g_lastHeldProp.Reset();
     g_lastHeldKey = {};
     g_heldSwinger = false;
@@ -440,6 +446,7 @@ void Tick(coop::net::Session& session, void* local, void* controller) {
     coop::net::PoseSnapshot mine;
     { PP::Scope _s{PP::Bucket::LocalSend};
       if (ReadLocalPose(local, controller, mine)) {
+          Hands(local,mine);
           session.SetLocalPose(coop::dev::pose_forge::Claimed(mine));  // [dev] helper_pose_forge; else `mine`
           // The skin step FX on the own body: the native stride calls lib_C::step through an
           // EX_CallMath the ProcessEvent hook cannot see, so the coop layer re-strides the pose
@@ -758,3 +765,38 @@ void Tick(coop::net::Session& session, void* local, void* controller) {
 }
 
 }  // namespace coop::local_streams
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+namespace coop::local_streams {
+static void Hands(void* actor,coop::net::PoseSnapshot& p){
+    const auto now=GetTickCount64();
+    static ULONGLONG retry=0;
+    if(now<retry)return;
+    HMODULE bridge=nullptr;
+    if(!GetModuleHandleExW(0,L"OnyxHands.dll",&bridge)){
+        retry=now+1000;
+        if(vrLocal.Active())vrLocal.Hide();
+        return;
+    }
+    using Read=bool(*)(void*,int);
+    auto sample=reinterpret_cast<Read>(GetProcAddress(bridge,"OnyxSample1"));
+    bool active=sample && sample(p.palms,32);
+    FreeLibrary(bridge);
+    if(!active || (p.stateBits & coop::net::kStateBitRagdoll)){
+        p.palms[0]={};p.palms[1]={};
+        if(vrLocal.Active())vrLocal.Hide();
+        return;
+    }
+    vrLocal.Receive(p.palms,now);
+    ue_wrap::FVector head{p.x,p.y,p.z+64.f};
+    auto fn=ue_wrap::reflection::FindDispatchFunctionCached(ue_wrap::reflection::ClassOf(actor),L"GetActorEyesViewPoint");
+    if(fn){
+        ue_wrap::ParamFrame f(fn);
+        if(f.valid()&&ue_wrap::Call(actor,f))f.GetRaw(L"OutLocation",&head,sizeof(head));
+    }
+    vrLocal.Draw(actor,head,p.yaw+p.headYawDelta,now,true);
+}
+}
